@@ -1,19 +1,21 @@
 import asyncio
 import json
 import re
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from bs4 import BeautifulSoup
 from curl_cffi import AsyncSession
 from utils import *
 
 try:
-    with open("cookies.json", "r") as f:
+    with open("cookies.json", "r", encoding="utf-8-sig") as f:
         cookies = json.load(f)
 except FileNotFoundError:
     cookies = {}
 
 try:
-    with open("data.json", "r") as f:
+    with open("data.json", "r", encoding="utf-8-sig") as f:
         global_data = json.load(f)
 except FileNotFoundError:
     global_data = {}
@@ -234,7 +236,7 @@ async def main():
               "xkxqm": base_data.get('xkxqm', ''),
               "jcxx_id": ""
             }
-            preload_courses.append({
+            course_record = {
                 'post_data': post_data,
                 'id': course1['kch_id'],
                 'name': course1['jxbmc'],
@@ -242,7 +244,13 @@ async def main():
                 'time': course2['sksj'],
                 'location': course2['jxdd'],
                 'teacher': course2['jsxx'],
-            })
+            }
+            if not any(item['post_data'] == post_data for item in preload_courses):
+                preload_courses.append(course_record)
+            with NamedTemporaryFile('w', encoding='utf-8', dir='.', delete=False) as tmp:
+                json.dump(preload_courses, tmp)
+            Path(tmp.name).replace('preload.json')
+            print(f'预选清单已保存，共 {len(preload_courses)} 门。')
             print('===================================')
             print(f'课程ID: {course1["kch_id"]} 课程名称: {course1["jxbmc"]}')
             print(f'学分: {course1["xf"]} 时间: {course1["sksj"] if "sksj" in course1 else "N/A"}')
@@ -254,11 +262,7 @@ async def main():
                 continue
             elif choice.lower() == 'n':
                 break
-        with open("preload.json", "w") as f:
-            json.dump(preload_courses, f)
-            input("预选课程信息 已保存")
-
-        with open("cookies.json", "w") as f:
+        with open("cookies.json", "w", encoding="utf-8") as f:
             json.dump(session.cookies.get_dict(), f)
             print("Cookies 已保存")
 

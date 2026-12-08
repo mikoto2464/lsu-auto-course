@@ -1,5 +1,6 @@
 import json
 import re
+from pathlib import Path
 
 from bs4 import BeautifulSoup
 
@@ -9,12 +10,12 @@ import time
 import execjs
 from curl_cffi import AsyncSession
 
-with open('security.js', 'r', encoding='utf-8') as f:
+with Path(__file__).with_name('security.js').open('r', encoding='utf-8') as f:
     js_code = f.read()
 ctx = execjs.compile(js_code)
 
 try:
-    with open("data.json", "r") as f:
+    with open("data.json", "r", encoding="utf-8-sig") as f:
         global_data = json.load(f)
 except FileNotFoundError:
     global_data = {}
@@ -83,11 +84,11 @@ async def main():
             'username': username,
             'password': password,
         }
-        with open("data.json", "w") as f:
+        with open("data.json", "w", encoding="utf-8") as f:
             json.dump(data, f)
             print("Data 已保存")
 
-        with open("cookies.json", "w") as f:
+        with open("cookies.json", "w", encoding="utf-8") as f:
             json.dump(session.cookies.get_dict(), f)
             print("Cookies 已保存")
 

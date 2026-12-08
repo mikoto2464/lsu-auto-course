@@ -1,17 +1,19 @@
 import json
+import asyncio
 
 from curl_cffi import AsyncSession
-from utils import *
+from utils import header, print_header
 
-delay = 1
+initial_delay = 0.1
+retry_delay = 0.5
 
-with open("data.json", "r") as f:
+with open("data.json", "r", encoding="utf-8-sig") as f:
     global_data = json.load(f)
 
-with open("cookies.json", "r") as f:
+with open("cookies.json", "r", encoding="utf-8-sig") as f:
     cookies = json.load(f)
 
-with open("preload.json", "r") as f:
+with open("preload.json", "r", encoding="utf-8-sig") as f:
     preloads = json.load(f)
 
 async def main():
@@ -29,20 +31,54 @@ async def main():
         "Sec-Fetch-User": "?1",
         "Priority": "u=0, i"
     }, cookies=cookies) as session:
-        for preload in preloads:
-            await add_header(f'正在选课\n课程ID: {preload['id']} 课程名称: {preload['name']}\n学分: {preload['score']} 时间: {preload['time']}\n上课地点: {preload['location']} 教学老师: {preload['teacher']}\n')
-            while True:
-                await clear_screen()
-                await print_header()
+        await submit_courses(session, preloads, global_data['code'])
 
-                result = await session.post(f'https://jwgl.lsu.edu.cn/jwglxt/xsxk/zzxkyzbjk_xkBcZyZzxkYzb.html?gnmkdm={global_data['code']}', data=preload['post_data'])
-                data = result.json()
-                if data['flag'] == 1:
-                    break
-                print(data)
-                await asyncio.sleep(delay)
-            await remove_header(f'正在选课\n课程ID: {preload['id']} 课程名称: {preload['name']}\n学分: {preload['score']} 时间: {preload['time']}\n上课地点: {preload['location']} 教学老师: {preload['teacher']}\n')
-            await add_header(f'选课成功\n课程ID: {preload['id']} 课程名称: {preload['name']}\n学分: {preload['score']} 时间: {preload['time']}\n上课地点: {preload['location']} 教学老师: {preload['teacher']}\n')
+
+async def submit_courses(session, courses, code):
+    url = f'https://jwgl.lsu.edu.cn/jwglxt/xsxk/zzxkyzbjk_xkBcZyZzxkYzb.html?gnmkdm={code}'
+    gate = asyncio.Lock()
+    loop = asyncio.get_running_loop()
+    last_start = float('-inf')
+    stop_reason = ''
+
+    async def submit(course):
+        nonlocal last_start, stop_reason
+        interval = initial_delay
+        while True:
+            # 只在安排发送时间时加锁，等待服务器响应时让其他课程继续。
+            async with gate:
+                await asyncio.sleep(max(0, last_start + interval - loop.time()))
+                if stop_reason:
+                    return stop_reason
+                last_start = loop.time()
+
+            try:
+                response = await session.post(url, data=course['post_data'], timeout=20)
+                if response.status_code in (401, 403, 429):
+                    stop_reason = f'HTTP {response.status_code}，已停止继续提交'
+                    return stop_reason
+                response.raise_for_status()
+                data = response.json()
+                if str(data['flag']) == '1':
+                    return '选课成功'
+            except Exception as exc:
+                return f'提交结果未确认，请到教务系统核对（{exc}）'
+            print(f"{course['name']}：{data}，等待重试", flush=True)
+            interval = retry_delay
+
+    async def worker(course):
+        result = await submit(course)
+        message = f"{course['name']}：{result}"
+        header.append(message)
+        print(message, flush=True)
+
+    seen = set()
+    async with asyncio.TaskGroup() as group:
+        for course in courses:
+            payload = json.dumps(course['post_data'], sort_keys=True)
+            if payload not in seen:
+                seen.add(payload)
+                group.create_task(worker(course))
 
 if __name__ == '__main__':
     asyncio.run(main())
