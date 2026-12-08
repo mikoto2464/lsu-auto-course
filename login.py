@@ -93,5 +93,9 @@ async def main():
 
         input('预登录已完成')
 
+
+        with open("cookies.json", "w") as f:
+            json.dump(session.cookies.get_dict(), f)
+            print("Cookies 已保存")
 if __name__ == '__main__':
     asyncio.run(main())

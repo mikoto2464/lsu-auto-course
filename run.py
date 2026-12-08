@@ -3,7 +3,7 @@ import json
 from curl_cffi import AsyncSession
 from utils import *
 
-delay = 1
+delay = 0.01
 
 with open("data.json", "r") as f:
     global_data = json.load(f)
@@ -37,7 +37,7 @@ async def main():
 
                 result = await session.post(f'https://jwgl.lsu.edu.cn/jwglxt/xsxk/zzxkyzbjk_xkBcZyZzxkYzb.html?gnmkdm={global_data['code']}', data=preload['post_data'])
                 data = result.json()
-                if data['flag'] == 1:
+                if data['flag'] == '1':
                     break
                 print(data)
                 await asyncio.sleep(delay)

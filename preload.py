@@ -102,6 +102,9 @@ async def main():
 
             tab_choice_str = input("输入序号:")
 
+            if tab_choice_str == '':
+                continue
+
             try:
                 tab_choice = int(tab_choice_str)
                 selected_tab = tabs[tab_choice - 1]
@@ -112,7 +115,7 @@ async def main():
 
             search = input('搜索课程 (建议用课程号):')
 
-            if tab_choice == 1:
+            if tab_choice == 1 and '专业' in selected_tab['name']:
                 rwlx = 1
             else:
                 rwlx = 2
