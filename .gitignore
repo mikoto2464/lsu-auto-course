@@ -1,0 +1,13 @@
+data.json
+cookies.json
+preload.json
+*.bak
+*.tmp
+*.log
+.env
+.env.*
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
