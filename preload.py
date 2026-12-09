@@ -185,7 +185,7 @@ async def main():
             resp1_json = resp1.json()
 
             post_data = transform_payload(post_data)
-            post_data['kch_id'] = resp1_json['tmpList'][0]['kch_id']
+            post_data['kch_id'] = resp1_json['tmpList'][0]['kch_id'] # TODO 未在除通识课以外测试
             resp2 = await session.post(
                 f'https://jwgl.lsu.edu.cn/jwglxt/xsxk/zzxkyzbjk_cxJxbWithKchZzxkYzb.html?gnmkdm={global_data["code"]}',
                 data=post_data
@@ -239,22 +239,28 @@ async def main():
               "xkxqm": base_data.get('xkxqm', ''),
               "jcxx_id": ""
             }
-
-            while True:
-                result = await session.post(
-                    f'https://jwgl.lsu.edu.cn/jwglxt/xsxk/zzxkyzbjk_xkBcZyZzxkYzb.html?gnmkdm={global_data["code"]}',
-                    data=post_data)
-                if result.status_code == 200:
-                    if result.json()['flag'] == 1:
-                        break
-                print(result.text)
+            course_record = {
+                'post_data': post_data,
+                'id': course1['kch_id'],
+                'name': course1['jxbmc'],
+                'score': course1['xf'],
+                'time': course2['sksj'],
+                'location': course2['jxdd'],
+                'teacher': course2['jsxx'],
+            }
+            if not any(item['post_data'] == post_data for item in preload_courses):
+                preload_courses.append(course_record)
+            with NamedTemporaryFile('w', encoding='utf-8', dir='.', delete=False) as tmp:
+                json.dump(preload_courses, tmp)
+            Path(tmp.name).replace('preload.json')
+            print(f'预选清单已保存，共 {len(preload_courses)} 门。')
             print('===================================')
             print(f'课程ID: {course1["kch_id"]} 课程名称: {course1["jxbmc"]}')
             print(f'学分: {course1["xf"]} 时间: {course1["sksj"] if "sksj" in course1 else "N/A"}')
             print(f'上课地点: {course2["jxdd"]} 教学老师: {course2["jsxx"]}')
             print('===================================')
             await add_header(f'课程ID: {course1["kch_id"]} 课程名称: {course1["jxbmc"]}')
-            choice = input('是否继续选课?(Y/N 默认Y):')
+            choice = input('是否继续预选课程?(Y/N 默认Y):')
             if choice.lower() == 'y':
                 continue
             elif choice.lower() == 'n':
