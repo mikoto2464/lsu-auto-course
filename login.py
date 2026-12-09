@@ -15,7 +15,7 @@ with Path(__file__).with_name('security.js').open('r', encoding='utf-8') as f:
 ctx = execjs.compile(js_code)
 
 try:
-    with open("data.json", "r", encoding="utf-8-sig") as f:
+    with open("data.json", "r", encoding="utf-8") as f:
         global_data = json.load(f)
 except FileNotFoundError:
     global_data = {}
