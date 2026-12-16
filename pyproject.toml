@@ -1,6 +1,6 @@
 [project]
 name = "lsu-auto-course"
-version = "0.2.0"
+version = "1.0.0"
 description = "丽水学院正方教务系统自动选课工具"
 readme = "README.md"
 requires-python = ">=3.13"
