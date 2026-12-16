@@ -119,7 +119,6 @@ jobs:
 
           Windows 解压后双击 `lsu-course.exe`；macOS / Linux 解压后在终端运行 `./start.sh`。校验值见 `SHA256SUMS.txt`。
           NOTES
-          sed -i 's/^          //' notes.md
           prerelease=""
           [[ "$TAG" == *-* ]] && prerelease="--prerelease"
           gh release create "$TAG" dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt \

@@ -65,7 +65,7 @@ func fakeServer(t *testing.T, loginStatus int) *httptest.Server {
 	mux.HandleFunc("POST /jwglxt/xsxk/zzxkyzbjk_xkBcZyZzxkYzb.html", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		switch r.PostForm.Get("jxb_ids") {
-		case "OK":
+		case "OK", "DO1":
 			fmt.Fprint(w, `{"flag":"1"}`)
 		case "LIMIT":
 			w.WriteHeader(http.StatusTooManyRequests)

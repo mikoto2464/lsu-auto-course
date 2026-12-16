@@ -51,7 +51,11 @@ func (a *App) Run(ctx context.Context) (int, error) {
 		return 1, err
 	}
 	if !submit {
-		info("已退出，清单已保存。选课开始后再次运行，登录后回车即可提交。")
+		if len(a.courses) > 0 {
+			info("已退出，清单已保存。选课开始后再次运行，登录后回车即可提交。")
+		} else {
+			info("已退出。")
+		}
 		return 0, nil
 	}
 
@@ -150,14 +154,18 @@ func (a *App) login(ctx context.Context) error {
 			cred.MenuCode = code
 			break
 		}
-		var ce *CourseError
-		if !errors.Is(err, ErrLogin) && !errors.As(err, &ce) {
+		// 只有账号密码错误才重新输入；其他错误交给上层统一提示，避免重复输出
+		if !errors.Is(err, ErrLogin) {
+			var ce *CourseError
+			if errors.As(err, &ce) {
+				return err
+			}
 			return fmt.Errorf("登录请求失败：%w", err)
 		}
-		fail("%v", err)
-		if attempt == maxLoginAttempts || !errors.Is(err, ErrLogin) {
+		if attempt == maxLoginAttempts {
 			return err
 		}
+		fail("%v", err)
 		cred = nil
 	}
 	success("登录成功：%s", cred.Username)
@@ -398,7 +406,8 @@ func (a *App) submit(ctx context.Context, courses []SavedCourse) (int, error) {
 		close(done)
 	}()
 
-	if colorOn {
+	if ansiOn {
+		// 终端支持光标控制：表格原地刷新
 		live := &liveArea{}
 		ticker := time.NewTicker(120 * time.Millisecond)
 	loop:
@@ -413,7 +422,28 @@ func (a *App) submit(ctx context.Context, courses []SavedCourse) (int, error) {
 		ticker.Stop()
 		live.clear()
 	} else {
-		<-done
+		// 不支持光标控制（输出被重定向等）：状态或返回信息变化时逐行输出
+		ticker := time.NewTicker(200 * time.Millisecond)
+		last := map[int]string{}
+	poll:
+		for {
+			finished := false
+			select {
+			case <-done:
+				finished = true
+			case <-ticker.C:
+			}
+			for i, s := range board.Snapshot() {
+				if line := s.Status.String() + " " + s.Message; s.Attempts > 0 && line != last[i] {
+					last[i] = line
+					fmt.Printf("%s %s：%s（第 %d 次）%s\n", s.Course.ID, s.Course.Name, s.Status, s.Attempts, " "+s.Message)
+				}
+			}
+			if finished {
+				break poll
+			}
+		}
+		ticker.Stop()
 	}
 
 	states := board.Snapshot()

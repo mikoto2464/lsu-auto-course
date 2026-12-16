@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -13,7 +14,37 @@ import (
 
 // ---- 颜色 -------------------------------------------------------------
 
-var colorOn = false
+var (
+	// ansiOn 终端支持 ANSI 光标控制（原地刷新、转圈提示）
+	ansiOn = false
+	// colorOn 输出颜色（ansiOn 且未设置 NO_COLOR）
+	colorOn = false
+	// g 界面字符；旧版 Windows 中文控制台下用 ASCII 代替制表符
+	g = fancyGlyphs
+)
+
+type glyphs struct {
+	H, V, HeavyH                       string
+	TL, TR, BL, BR, TDown, TUp, TRight string
+	TLeft, Cross                       string
+	OK, Fail, Arrow, Ellipsis          string
+	Spinner                            []string
+}
+
+var fancyGlyphs = glyphs{
+	H: "─", V: "│", HeavyH: "━",
+	TL: "╭", TR: "╮", BL: "╰", BR: "╯", TDown: "┬", TUp: "┴", TRight: "├", TLeft: "┤", Cross: "┼",
+	OK: "✓", Fail: "✗", Arrow: "›", Ellipsis: "…",
+	Spinner: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
+}
+
+// asciiGlyphs 中文代码页下的旧版 conhost 会把制表符按双宽显示，导致表格错位。
+var asciiGlyphs = glyphs{
+	H: "-", V: "|", HeavyH: "=",
+	TL: "+", TR: "+", BL: "+", BR: "+", TDown: "+", TUp: "+", TRight: "+", TLeft: "+", Cross: "+",
+	OK: "+", Fail: "x", Arrow: ">", Ellipsis: "...",
+	Spinner: []string{"|", "/", "-", "\\"},
+}
 
 const (
 	sBold    = "1"
@@ -26,7 +57,11 @@ const (
 )
 
 func initTerminal() {
-	colorOn = term.IsTerminal(int(os.Stdout.Fd())) && os.Getenv("NO_COLOR") == "" && enableVirtualTerminal()
+	ansiOn = term.IsTerminal(int(os.Stdout.Fd())) && enableVirtualTerminal()
+	colorOn = ansiOn && os.Getenv("NO_COLOR") == ""
+	if legacyConsole() {
+		g = asciiGlyphs
+	}
 }
 
 func paint(s string, styles ...string) string {
@@ -128,13 +163,13 @@ func truncate(s string, width int) string {
 	var b strings.Builder
 	w := 0
 	for _, r := range s {
-		if w+runeWidth(r) > width-1 {
+		if w+runeWidth(r) > width-displayWidth(g.Ellipsis) {
 			break
 		}
 		b.WriteRune(r)
 		w += runeWidth(r)
 	}
-	return b.String() + "…"
+	return b.String() + g.Ellipsis
 }
 
 // ---- 表格 -------------------------------------------------------------
@@ -220,7 +255,7 @@ func (t *Table) Render(maxWidth int) []string {
 	border := func(l, m, r string) string {
 		parts := make([]string, n)
 		for i, w := range widths {
-			parts[i] = strings.Repeat("─", w+2)
+			parts[i] = strings.Repeat(g.H, w+2)
 		}
 		return paint(l+strings.Join(parts, m)+r, sDim)
 	}
@@ -263,7 +298,7 @@ func (t *Table) Render(maxWidth int) []string {
 				parts[i] = paint(text, style...)
 			}
 			if t.Boxed {
-				sep := paint("│", sDim)
+				sep := paint(g.V, sDim)
 				lines = append(lines, sep+" "+strings.Join(parts, " "+sep+" ")+" "+sep)
 			} else {
 				lines = append(lines, " "+strings.Join(parts, "  "))
@@ -276,16 +311,16 @@ func (t *Table) Render(maxWidth int) []string {
 		header[i] = Cell{Text: c.Title}
 	}
 	if t.Boxed {
-		lines = append(lines, border("╭", "┬", "╮"))
+		lines = append(lines, border(g.TL, g.TDown, g.TR))
 		renderRow(header, nil, true)
 		for r, row := range t.Rows {
-			lines = append(lines, border("├", "┼", "┤"))
+			lines = append(lines, border(g.TRight, g.Cross, g.TLeft))
 			renderRow(row, t.RowStyle[r], false)
 		}
-		lines = append(lines, border("╰", "┴", "╯"))
+		lines = append(lines, border(g.BL, g.TUp, g.BR))
 	} else {
 		renderRow(header, nil, true)
-		lines = append(lines, paint(" "+strings.Repeat("━", sum(widths)+2*(n-1)), sDim))
+		lines = append(lines, paint(" "+strings.Repeat(g.HeavyH, sum(widths)+2*(n-1)), sDim))
 		for r, row := range t.Rows {
 			renderRow(row, t.RowStyle[r], false)
 		}
@@ -330,15 +365,15 @@ func (l *liveArea) clear() {
 // ---- 转圈提示 -----------------------------------------------------------
 
 func withSpinner[T any](msg string, fn func() (T, error)) (T, error) {
-	if !colorOn {
-		fmt.Println(paint("›", sCyan), msg)
+	if !ansiOn {
+		fmt.Println(paint(g.Arrow, sCyan), msg)
 		return fn()
 	}
 	done := make(chan struct{})
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+		frames := g.Spinner
 		for i := 0; ; i++ {
 			fmt.Printf("\r%s %s", paint(frames[i%len(frames)], sCyan), msg)
 			select {
@@ -373,6 +408,22 @@ func readLine() (string, error) {
 func readPassword() (string, error) {
 	fd := int(os.Stdin.Fd())
 	if term.IsTerminal(fd) {
+		// 输入密码时关闭了回显；若此时按 Ctrl+C，先恢复终端状态再退出，避免之后输入不可见
+		if state, err := term.GetState(fd); err == nil {
+			sig := make(chan os.Signal, 1)
+			signal.Notify(sig, os.Interrupt)
+			done := make(chan struct{})
+			defer func() { signal.Stop(sig); close(done) }()
+			go func() {
+				select {
+				case <-sig:
+					_ = term.Restore(fd, state)
+					fmt.Println()
+					os.Exit(130)
+				case <-done:
+				}
+			}()
+		}
 		b, err := term.ReadPassword(fd)
 		fmt.Println()
 		if err != nil {

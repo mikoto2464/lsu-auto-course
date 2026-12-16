@@ -10,14 +10,14 @@ func banner() {
 	title := paint("丽水学院自动选课", sBold, sCyan) + "  " + paint("v"+version, sDim)
 	inner := displayWidth("丽水学院自动选课  v" + version)
 	sub := " Ctrl+C 随时退出 "
-	top := "╭" + strings.Repeat("─", inner+2) + "╮"
+	top := g.TL + strings.Repeat(g.H, inner+2) + g.TR
 	bottomFill := inner + 2 - displayWidth(sub)
 	if bottomFill < 2 {
 		bottomFill = 2
 	}
-	bottom := "╰" + strings.Repeat("─", bottomFill/2) + sub + strings.Repeat("─", bottomFill-bottomFill/2) + "╯"
+	bottom := g.BL + strings.Repeat(g.H, bottomFill/2) + sub + strings.Repeat(g.H, bottomFill-bottomFill/2) + g.BR
 	fmt.Println(paint(top, sDim))
-	fmt.Println(paint("│", sDim) + " " + title + " " + paint("│", sDim))
+	fmt.Println(paint(g.V, sDim) + " " + title + " " + paint(g.V, sDim))
 	fmt.Println(paint(bottom, sDim))
 }
 
@@ -27,13 +27,15 @@ func step(index, total int, text string) {
 	if fill < 3 {
 		fill = 3
 	}
-	fmt.Println(paint(fmt.Sprintf("[%d/%d]", index, total), sBold, sCyan) + " " + text + " " + paint(strings.Repeat("─", fill), sCyan))
+	fmt.Println(paint(fmt.Sprintf("[%d/%d]", index, total), sBold, sCyan) + " " + text + " " + paint(strings.Repeat(g.H, fill), sCyan))
 }
 
-func info(format string, a ...any)    { fmt.Println(paint("›", sCyan), fmt.Sprintf(format, a...)) }
-func success(format string, a ...any) { fmt.Println(paint("✓", sGreen), fmt.Sprintf(format, a...)) }
+func info(format string, a ...any)    { fmt.Println(paint(g.Arrow, sCyan), fmt.Sprintf(format, a...)) }
+func success(format string, a ...any) { fmt.Println(paint(g.OK, sGreen), fmt.Sprintf(format, a...)) }
 func warn(format string, a ...any)    { fmt.Println(paint("!", sYellow), fmt.Sprintf(format, a...)) }
-func fail(format string, a ...any)    { fmt.Println(paint("✗", sBold, sRed), fmt.Sprintf(format, a...)) }
+func fail(format string, a ...any) {
+	fmt.Println(paint(g.Fail, sBold, sRed), fmt.Sprintf(format, a...))
+}
 
 // ask 提示输入；def 非空时显示默认值，回车即采用。
 func ask(prompt, def string) (string, error) {
