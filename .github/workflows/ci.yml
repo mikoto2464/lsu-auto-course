@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_call:
+    inputs:
+      skip-build:
+        description: 跳过 EXE 冒烟构建（发布流程会自行构建）
+        type: boolean
+        default: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv lock --check
+      - run: uv run --frozen ruff check --output-format=github .
+      - run: uv run --frozen ruff format --check .
+
+  test:
+    name: Test (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python }}
+      - run: uv sync --frozen
+      - run: uv run --frozen pytest
+
+  build:
+    name: Build EXE (smoke)
+    needs: [lint, test]
+    if: ${{ !inputs.skip-build }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - run: uv sync --frozen --group build
+      - run: uv run --frozen pyinstaller packaging/lsu-course.spec --noconfirm
+      - name: Smoke test
+        shell: bash
+        run: ./dist/lsu-course.exe --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lsu-course-${{ github.sha }}-windows-x64
+          path: dist/lsu-course.exe
+          retention-days: 14

@@ -1,0 +1,159 @@
+name: Release
+
+# 两种触发方式：
+#   1. Actions 页面手动运行，选择 patch / minor / major，自动改版本号、打 tag、构建并发布；
+#   2. 本地 `uv version --bump ...` 后推送 `vX.Y.Z` tag。
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 版本号递增方式
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+    with:
+      skip-build: true
+
+  prepare:
+    name: Prepare version
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Bump version and tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" != "branch" ]; then
+            echo "::error::请在分支上手动运行发布"; exit 1
+          fi
+          uv version --bump "$BUMP"
+          version="$(uv version --short)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): v${version}"
+          git tag -a "v${version}" -m "v${version}"
+          git push origin "HEAD:${GITHUB_REF_NAME}" "v${version}"
+
+      - name: Resolve version
+        id: version
+        run: |
+          version="$(uv version --short)"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} 与 pyproject.toml 中的版本 ${version} 不一致"; exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: windows-latest, target: windows-x64, exe: lsu-course.exe }
+          - { os: ubuntu-22.04, target: linux-x64, exe: lsu-course }
+          - { os: macos-latest, target: macos-arm64, exe: lsu-course }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - run: uv sync --frozen --group build
+      - run: uv run --frozen pyinstaller packaging/lsu-course.spec --noconfirm
+
+      - name: Verify and package
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          actual="$("./dist/${EXE}" --version)"
+          [ "$actual" = "lsu-course ${VERSION}" ] || { echo "::error::版本号不符：$actual"; exit 1; }
+          mkdir -p out
+          name="lsu-course-v${VERSION}-${TARGET}"
+          if [ "$TARGET" = windows-x64 ]; then
+            cp "dist/${EXE}" "out/${name}.exe"
+          else
+            chmod +x "dist/${EXE}"
+            tar -C dist -czf "out/${name}.tar.gz" "${EXE}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: release-*
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        working-directory: out
+        run: sha256sum * | tee SHA256SUMS.txt
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          {
+            echo "## 下载"
+            echo
+            echo "| 平台 | 文件 |"
+            echo "| --- | --- |"
+            echo "| Windows 10/11 x64 | \`lsu-course-v${VERSION}-windows-x64.exe\` |"
+            echo "| Linux x64 | \`lsu-course-v${VERSION}-linux-x64.tar.gz\` |"
+            echo "| macOS Apple Silicon | \`lsu-course-v${VERSION}-macos-arm64.tar.gz\` |"
+            echo
+            echo "把程序放进一个**单独的可写文件夹**后运行，账号与清单会保存在同一目录。校验值见 \`SHA256SUMS.txt\`。"
+          } > notes.md
+          prerelease=""
+          [[ "$VERSION" == *[a-z]* ]] && prerelease="--prerelease"
+          gh release create "$TAG" out/* \
+            --title "$TAG" \
+            --notes-file notes.md \
+            --generate-notes \
+            --verify-tag \
+            $prerelease

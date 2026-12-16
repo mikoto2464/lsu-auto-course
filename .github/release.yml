@@ -1,0 +1,12 @@
+# 自动生成 Release Notes 时按 PR 标签分组
+changelog:
+  exclude:
+    labels: [skip-changelog]
+    authors: [dependabot]
+  categories:
+    - title: 新功能
+      labels: [feature, enhancement]
+    - title: 问题修复
+      labels: [bug, fix]
+    - title: 其他改动
+      labels: ["*"]

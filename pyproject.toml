@@ -1,12 +1,54 @@
 [project]
 name = "lsu-auto-course"
-version = "0.1.0"
+version = "0.2.0"
+description = "丽水学院正方教务系统自动选课工具"
+readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "beautifulsoup4>=4.15.0",
     "curl-cffi>=0.16.3",
     "lxml>=6.1.3",
-    "pycryptodome>=3.23.0",
-    "pyexecjs>=1.5.1",
-    "pyexecjs2>=1.6.1",
+    "rich>=14.0.0",
 ]
+
+[project.scripts]
+lsu-course = "lsu_course.cli:main"
+
+[project.urls]
+Repository = "https://github.com/mikoto2464/lsu-auto-course"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.14",
+]
+build = [
+    "pyinstaller>=6.16",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lsu_course"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "BLE", "PT", "C4", "PIE", "RET"]
+ignore = [
+    "RUF001", # 中文全角标点
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["lsu_course"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
