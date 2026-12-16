@@ -33,18 +33,55 @@ class App:
         async with self.client:
             ui.step(1, 3, "登录")
             await self._login()
-            with ui.console.status("正在打开选课页面…"):
-                self.page = await self.client.load_selection_page()
-            ui.success(f"已进入自主选课（{self.page.term}）")
 
-            ui.step(2, 3, "预选清单")
-            self._choose_round()
-            if not await self._menu():
-                ui.info("已退出，清单已保存。")
+            ui.step(2, 3, "选课清单")
+            go = await self._saved_flow() if self.courses else await self._preselect_flow()
+            if not go:
+                ui.info("已退出，清单已保存。选课开始后再次运行，登录后回车即可提交。")
                 return 0
 
             ui.step(3, 3, "正式提交")
             return await self._submit(self.courses)
+
+    async def _saved_flow(self) -> bool:
+        """已有预选清单（通常是选课当天）：登录后直接复用清单提交。
+
+        选课当天页面往往不显示分页，因此这里不访问选课页面，只有用户要修改清单时才打开。
+        """
+        while True:
+            ui.course_list(self.courses, title="已保存的预选清单")
+            ui.console.print("[bold]回车[/] 直接提交  [bold]E[/] 修改清单  [bold]Q[/] 退出")
+            choice = ui.ask("操作", default="").upper()
+            if choice == "":
+                return True
+            if choice == "E" and await self._open_page():
+                return await self._edit_menu()
+            if choice == "Q":
+                return False
+
+    async def _preselect_flow(self) -> bool:
+        """没有预选清单：打开选课页面挑课，可保存留待选课当天，也可挑完直接提交。"""
+        if not await self._open_page():
+            raise CourseError("没有预选清单，且当前无法打开选课页面。请在开放预选时先运行一次保存清单。")
+        return await self._edit_menu()
+
+    async def _open_page(self) -> bool:
+        """打开自主选课页面（只打开一次），失败时提示并返回 ``False``。"""
+        if self.page is not None:
+            return True
+        try:
+            with ui.console.status("正在打开选课页面…"):
+                self.page = await self.client.load_selection_page()
+        except SessionExpiredError:
+            raise
+        except (CourseError, OSError) as exc:
+            ui.error(f"无法打开选课页面：{exc}")
+            if self.courses:
+                ui.info("选课当天页面通常不显示分页，可以直接使用已保存的清单提交。")
+            return False
+        ui.success(f"已进入自主选课（{self.page.term}）")
+        self._choose_round()
+        return True
 
     # ---- 登录 -------------------------------------------------------------
 
@@ -96,30 +133,22 @@ class App:
             self._save_courses()
             ui.info(f"已将清单中 {len(changed)} 门课的轮次更新为 {self.xklc}")
 
-    async def _menu(self) -> bool:
-        """维护清单。返回 ``True`` 表示开始提交，``False`` 表示退出。"""
+    async def _edit_menu(self) -> bool:
+        """挑选/维护清单。返回 ``True`` 表示立即提交，``False`` 表示保存后退出。"""
+        if not self.courses:
+            await self._add_courses()
         while True:
             ui.course_list(self.courses)
-            actions = "[bold]A[/] 添加  [bold]D[/] 删除  [bold]N[/] 立即抢一门  [bold]Q[/] 退出"
+            actions = "[bold]回车[/] 继续添加  [bold]D[/] 删除  [bold]Q[/] 保存并退出（选课当天再提交）"
             if self.courses:
-                actions = "[bold]回车[/] 开始提交  " + actions
+                actions = "[bold]S[/] 立即提交  " + actions
             ui.console.print(actions)
-            choice = ui.ask("操作", default="" if self.courses else "A").upper()
+            choice = ui.ask("操作", default="").upper()
 
-            if choice == "" and self.courses:
+            if choice == "S" and self.courses:
                 return True
-            if choice in ("A", "N"):
-                try:
-                    course = await self._pick_course()
-                except SessionExpiredError:
-                    raise
-                except (CourseError, OSError) as exc:  # 查询失败不影响已保存的清单，回到菜单即可
-                    ui.error(f"查询失败：{exc}")
-                    continue
-                if course and choice == "A":
-                    self._add(course)
-                elif course:
-                    await self._submit([course])
+            if choice == "":
+                await self._add_courses()
             elif choice == "D" and self.courses:
                 if (index := ui.choose_index("删除第几门", len(self.courses))) is not None:
                     removed = self.courses.pop(index)
@@ -127,6 +156,20 @@ class App:
                     ui.success(f"已删除 {removed.name}")
             elif choice == "Q":
                 return False
+
+    async def _add_courses(self) -> None:
+        """连续添加课程，直到用户在某一步回车返回。"""
+        while True:
+            try:
+                course = await self._pick_course()
+            except SessionExpiredError:
+                raise
+            except (CourseError, OSError) as exc:  # 查询失败不影响已保存的清单，回到菜单即可
+                ui.error(f"查询失败：{exc}")
+                return
+            if course is None:
+                return
+            self._add(course)
 
     def _add(self, course: SavedCourse) -> None:
         if any(c.key == course.key for c in self.courses):
@@ -189,11 +232,7 @@ class App:
     # ---- 提交 -------------------------------------------------------------
 
     async def _submit(self, courses: list[SavedCourse]) -> int:
-        ui.course_list(courses, title="即将提交")
-        if not ui.confirm("确认提交以上课程？", default=False):
-            ui.info("已取消提交。")
-            return 0
-
+        ui.info(f"开始提交 {len(courses)} 门课程，按 Ctrl+C 可随时停止")
         states = make_states(courses)
         try:
             with Live(

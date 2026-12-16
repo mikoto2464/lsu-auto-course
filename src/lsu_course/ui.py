@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from rich import box
 from rich.console import Console, Group
@@ -12,7 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from lsu_course import __version__
-from lsu_course.models import ClassOption, CourseSummary, SavedCourse, Tab
+from lsu_course.models import ClassOption, CourseSummary, SavedCourse, Tab, clean_text, format_teachers
 from lsu_course.submit import Status, TaskState
 
 console = Console(highlight=False)
@@ -82,6 +83,7 @@ def course_list(courses: Sequence[SavedCourse], *, title: str = "预选清单") 
         console.print(Panel("清单为空，先添加课程吧", title=title, border_style="dim", expand=False))
         return
     table = _table(f"{title}（{len(courses)} 门）")
+    table.show_lines = True
     table.add_column("#", justify="right", style="dim")
     table.add_column("课程号", style="cyan", no_wrap=True)
     table.add_column("教学班")
@@ -91,7 +93,8 @@ def course_list(courses: Sequence[SavedCourse], *, title: str = "预选清单") 
     table.add_column("学分", justify="right")
     table.add_column("轮次", justify="center")
     for i, c in enumerate(courses, 1):
-        table.add_row(str(i), c.id, c.name, c.teacher, c.time, c.location, c.score, c.round)
+        teacher, time, location = format_teachers(c.teacher), clean_text(c.time), clean_text(c.location)
+        table.add_row(str(i), c.id, c.name, teacher, time, location, c.score, c.round)
     console.print(table)
 
 
@@ -117,16 +120,34 @@ def search_results(courses: Sequence[CourseSummary]) -> None:
 
 
 def class_options(course: CourseSummary, options: Sequence[ClassOption]) -> None:
-    table = _table(f"{course.kch_id} {course.kcmc} 的教学班")
-    table.add_column("#", justify="right", style="dim")
-    table.add_column("教学班")
-    table.add_column("教师")
-    table.add_column("时间")
-    table.add_column("地点")
-    table.add_column("已选/容量", justify="right")
-    for i, o in enumerate(options, 1):
-        table.add_row(str(i), o.name, o.teacher, o.time, o.location, o.capacity)
+    """展示一门课的全部教学班。教师、时间、地点等多段内容分行显示，空列自动隐藏。"""
+    table = Table(
+        title=f"{course.kch_id}  {course.kcmc}  ·  {course.credit} 学分  ·  共 {len(options)} 个教学班",
+        title_justify="left",
+        title_style="bold",
+        box=box.ROUNDED,
+        header_style="bold cyan",
+        show_lines=True,
+    )
+    columns: list[tuple[str, dict[str, Any], Callable[[ClassOption], str]]] = [
+        ("教学班", {"style": "bold"}, lambda o: o.name),
+        ("教师", {}, lambda o: o.teacher_display),
+        ("上课时间", {}, lambda o: clean_text(o.time)),
+        ("上课地点", {}, lambda o: clean_text(o.location)),
+        ("已选/容量", {"justify": "right", "no_wrap": True}, lambda o: o.capacity),
+    ]
+    columns += [(title, {}, lambda o, k=key: o.get(k)) for title, key in ClassOption.EXTRA_COLUMNS]
+    columns = [c for c in columns if any(c[2](o) for o in options)]
+
+    table.add_column("#", justify="right", style="dim", no_wrap=True)
+    for title, kwargs, _ in columns:
+        table.add_column(title, **kwargs)
+    for i, option in enumerate(options, 1):
+        style = "dim" if option.is_full else None
+        table.add_row(str(i), *(getter(option) or "-" for _, _, getter in columns), style=style)
     console.print(table)
+    if any(o.is_full for o in options):
+        console.print("[dim]灰色行表示人数已满[/]")
 
 
 def submit_table(states: Sequence[TaskState]) -> Table:
