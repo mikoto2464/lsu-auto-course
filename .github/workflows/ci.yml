@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@v5
@@ -50,10 +50,14 @@ jobs:
       - run: uv run --frozen pytest
 
   build:
-    name: Build EXE (smoke)
+    name: Build (${{ matrix.os }})
     needs: [lint, test]
     if: ${{ !inputs.skip-build }}
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
@@ -64,9 +68,9 @@ jobs:
       - run: uv run --frozen pyinstaller packaging/lsu-course.spec --noconfirm
       - name: Smoke test
         shell: bash
-        run: ./dist/lsu-course.exe --version
+        run: ./dist/lsu-course* --version
       - uses: actions/upload-artifact@v4
         with:
-          name: lsu-course-${{ github.sha }}-windows-x64
-          path: dist/lsu-course.exe
+          name: lsu-course-${{ github.sha }}-${{ runner.os }}-${{ runner.arch }}
+          path: dist/lsu-course*
           retention-days: 14

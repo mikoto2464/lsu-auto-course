@@ -18,12 +18,40 @@
 - **并发提交**：各门课错开首发、独立重试，实时显示每门课的状态、次数和教务返回信息；某门成功即停止该门，其余继续。
 - **安全兜底**：登录失效或被限流（HTTP 429）时全部停止；同一门课连续出错达到上限后放弃，并提示到教务系统核对。
 - **立即抢一门**：不进入清单，选好教学班后马上提交。
+- **多端可用**：Windows、macOS、Linux 的 x86_64 与 ARM64 均提供单文件可执行程序，无需安装 Python。
 
-## 快速开始
+## 下载
 
-1. 到 [Releases](https://github.com/mikoto2464/lsu-auto-course/releases/latest) 下载对应平台的程序（Windows 选 `lsu-course-vX.Y.Z-windows-x64.exe`）。
-2. 放进一个**单独的、可写的文件夹**，双击运行。
-3. 按提示操作：
+到 [Releases](https://github.com/mikoto2464/lsu-auto-course/releases/latest) 下载对应系统的压缩包：
+
+| 系统 | 文件 |
+| --- | --- |
+| Windows 10/11（大多数电脑） | `lsu-course_windows_amd64.zip` |
+| Windows ARM | `lsu-course_windows_arm64.zip` |
+| macOS Apple 芯片（M1/M2/M3/M4…） | `lsu-course_darwin_arm64.tar.gz` |
+| macOS Intel | `lsu-course_darwin_amd64.tar.gz` |
+| Linux x86_64 | `lsu-course_linux_amd64.tar.gz` |
+| Linux ARM64（树莓派等） | `lsu-course_linux_arm64.tar.gz` |
+
+## 使用
+
+### Windows
+
+解压后双击 `lsu-course.exe`。
+
+> 如果 SmartScreen 提示“已保护你的电脑”，点击“更多信息 → 仍要运行”。
+
+### macOS / Linux
+
+```sh
+tar xzf lsu-course_*.tar.gz
+cd lsu-course_*/
+./start.sh
+```
+
+`start.sh` 会自动补上执行权限，并在 macOS 上去除下载隔离标记。之后也可以直接运行 `./lsu-course`。
+
+### 操作流程
 
 ```
 [1/3] 登录        输入学号和密码（可选择保存，下次自动登录）
@@ -39,7 +67,8 @@
 | --- | --- | --- |
 | `--stagger 秒` | 各门课首次请求之间的错开间隔 | `0.1` |
 | `--retry-delay 秒` | 同一门课两次请求之间的间隔 | `0.1` |
-| `--data-dir 目录` | 账号与清单的保存位置（也可用环境变量 `LSU_COURSE_HOME`） | 程序所在目录 |
+| `--portable` | 便携模式：数据保存在程序所在目录 | |
+| `--data-dir 目录` | 自定义数据目录 | 见下文 |
 | `-V, --version` | 显示版本号 | |
 
 > 间隔过小可能触发教务系统限流，被限流时程序会全部停止，请适当调大后重试。
@@ -51,7 +80,17 @@
 | `data.json` | 学号、**明文密码**、选课菜单代码（仅在你同意保存时写入） |
 | `preload.json` | 选课清单 |
 
-两个文件与旧版格式兼容，升级后可直接沿用。**分享程序时只发送可执行文件本身**，不要连同文件夹一起发送。
+默认保存在系统用户配置目录（程序启动时会显示实际路径）：
+
+| 系统 | 路径 |
+| --- | --- |
+| Windows | `%APPDATA%\lsu-auto-course\` |
+| macOS | `~/Library/Application Support/lsu-auto-course/` |
+| Linux | `~/.config/lsu-auto-course/`（遵循 `XDG_CONFIG_HOME`） |
+
+如果程序同目录下已有 `data.json` 或 `preload.json`，会优先使用（便携模式，兼容旧版）。也可以用 `--data-dir` 或环境变量 `LSU_COURSE_HOME` 指定目录。
+
+文件在 macOS / Linux 上以 `600` 权限写入。两个文件与旧版格式兼容，升级后可直接沿用。**分享程序时只发送压缩包**，不要连同数据文件一起发送。
 
 ## 从源码运行
 
@@ -90,9 +129,9 @@ src/lsu_course/
 
 ## 发布流程
 
-推送到 `master` 或提交 PR 时，CI 会运行 Lint、Windows/Linux × Python 3.13/3.14 测试，并做一次 Windows EXE 冒烟构建。
+推送到 `master` 或提交 PR 时，CI 会运行 Lint、Windows / Linux / macOS × Python 3.13 / 3.14 测试，并在三个系统上各做一次打包冒烟测试。
 
-发布新版本有两种方式，都会自动构建 Windows / Linux / macOS 可执行文件、校验版本号、生成 `SHA256SUMS.txt` 并创建 GitHub Release：
+发布新版本有两种方式，都会在原生 Runner 上构建 Windows、Linux、macOS 的 amd64 与 arm64 共 6 个版本，校验版本号、生成 `SHA256SUMS.txt` 并创建 GitHub Release：
 
 - **一键发布**：在 Actions → *Release* → *Run workflow* 中选择 `patch` / `minor` / `major`，工作流会自动更新版本号、提交、打 tag 并发布。（若 `master` 开启了分支保护，需要允许 GitHub Actions 推送。）
 - **手动打 tag**：

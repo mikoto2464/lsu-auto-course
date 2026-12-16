@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,6 +45,29 @@ class SubmitSettings:
     """同一门课连续网络/解析错误的容忍次数，超过后放弃该门。"""
 
 
+APP_DIR_NAME = "lsu-auto-course"
+DATA_FILE_NAMES = ("data.json", "preload.json")
+
+
+def program_dir() -> Path:
+    """打包后为可执行文件所在目录，源码运行时为当前目录。"""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path.cwd()
+
+
+def user_data_dir(platform: str = sys.platform, env: Mapping[str, str] = os.environ, home: Path | None = None) -> Path:
+    """各系统的标准用户配置目录。"""
+    home = home or Path.home()
+    if platform == "win32":
+        base = Path(env["APPDATA"]) if env.get("APPDATA") else home / "AppData" / "Roaming"
+    elif platform == "darwin":
+        base = home / "Library" / "Application Support"
+    else:
+        base = Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else home / ".config"
+    return base / APP_DIR_NAME
+
+
 @dataclass(frozen=True, slots=True)
 class DataFiles:
     """本地数据文件位置。文件名与旧版保持一致，升级后可直接沿用。"""
@@ -59,10 +83,17 @@ class DataFiles:
         return self.root / "preload.json"
 
     @classmethod
-    def default(cls) -> DataFiles:
-        """打包后的 EXE 把数据放在 EXE 同目录；源码运行时放在当前目录。"""
+    def default(cls, *, portable: bool = False) -> DataFiles:
+        """数据目录优先级：
+
+        1. 环境变量 ``LSU_COURSE_HOME``；
+        2. 便携模式：指定 ``--portable``，或程序目录下已有数据文件（兼容旧版）；
+        3. 系统用户配置目录（Windows ``%APPDATA%``、macOS ``~/Library/Application Support``、
+           Linux ``~/.config``）。
+        """
         if override := os.environ.get("LSU_COURSE_HOME"):
-            return cls(Path(override))
-        if getattr(sys, "frozen", False):
-            return cls(Path(sys.executable).resolve().parent)
-        return cls(Path.cwd())
+            return cls(Path(override).expanduser())
+        local = program_dir()
+        if portable or any((local / name).is_file() for name in DATA_FILE_NAMES):
+            return cls(local)
+        return cls(user_data_dir())

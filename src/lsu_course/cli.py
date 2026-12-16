@@ -24,7 +24,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     defaults = SubmitSettings()
     parser = argparse.ArgumentParser(prog="lsu-course", description="丽水学院正方教务系统自动选课")
     parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("--data-dir", type=Path, help="账号与清单的保存目录（默认：EXE 所在目录 / 当前目录）")
+    data = parser.add_mutually_exclusive_group()
+    data.add_argument("--data-dir", type=Path, help="账号与清单的保存目录")
+    data.add_argument("--portable", action="store_true", help="便携模式：数据保存在程序所在目录")
     parser.add_argument(
         "--stagger", type=_non_negative, default=defaults.stagger, help=f"各门课首发间隔秒数（默认 {defaults.stagger}）"
     )
@@ -38,15 +40,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def _pause_if_double_clicked() -> None:
-    """双击 EXE 运行时窗口会在退出后立即关闭，留一个回车让用户看清结果。"""
-    if getattr(sys, "frozen", False) and sys.stdin and sys.stdin.isatty():
+    """Windows 双击 EXE 时窗口会在退出后立即关闭，留一个回车让用户看清结果。
+
+    macOS / Linux 的终端在程序退出后不会自动关闭，无需暂停。
+    """
+    if sys.platform == "win32" and getattr(sys, "frozen", False) and sys.stdin and sys.stdin.isatty():
         with contextlib.suppress(KeyboardInterrupt, EOFError):
             input("按回车关闭窗口。")
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    files = DataFiles(args.data_dir) if args.data_dir else DataFiles.default()
+    files = DataFiles(args.data_dir.expanduser()) if args.data_dir else DataFiles.default(portable=args.portable)
     settings = SubmitSettings(stagger=args.stagger, retry_delay=args.retry_delay)
 
     try:
