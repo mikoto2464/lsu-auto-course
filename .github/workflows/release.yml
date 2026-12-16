@@ -1,8 +1,8 @@
 name: Release
 
 # 两种触发方式：
-#   1. Actions 页面手动运行，选择 patch / minor / major，自动改版本号、打 tag、构建并发布；
-#   2. 本地 `uv version --bump ...` 后推送 `vX.Y.Z` tag。
+#   1. Actions 页面手动运行，选择 patch / minor / major，自动在最新 tag 基础上递增版本、打 tag 并发布；
+#   2. 本地推送 vX.Y.Z tag。
 on:
   push:
     tags: ["v*.*.*"]
@@ -24,151 +24,103 @@ concurrency:
 jobs:
   test:
     uses: ./.github/workflows/ci.yml
-    with:
-      skip-build: true
 
-  prepare:
-    name: Prepare version
+  release:
+    name: Build & Publish
     needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v7
-
-      - name: Bump version and tag
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          BUMP: ${{ inputs.bump }}
-        run: |
-          if [ "${GITHUB_REF_TYPE}" != "branch" ]; then
-            echo "::error::请在分支上手动运行发布"; exit 1
-          fi
-          uv version --bump "$BUMP"
-          version="$(uv version --short)"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore(release): v${version}"
-          git tag -a "v${version}" -m "v${version}"
-          git push origin "HEAD:${GITHUB_REF_NAME}" "v${version}"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
 
       - name: Resolve version
         id: version
-        run: |
-          version="$(uv version --short)"
-          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} 与 pyproject.toml 中的版本 ${version} 不一致"; exit 1
-          fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
-
-  build:
-    name: Build ${{ matrix.os }}_${{ matrix.arch }}
-    needs: prepare
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    strategy:
-      # 某个平台失败（如 macOS 排队超时）时其他平台照常构建，之后在 Actions 页面 Re-run failed jobs 即可
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: windows-latest, os: windows, arch: amd64 }
-          - { runner: windows-11-arm, os: windows, arch: arm64 }
-          - { runner: ubuntu-22.04, os: linux, arch: amd64 }
-          - { runner: ubuntu-22.04-arm, os: linux, arch: arm64 }
-          - { runner: macos-15-intel, os: darwin, arch: amd64 }
-          - { runner: macos-latest, os: darwin, arch: arm64 }
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.prepare.outputs.tag }}
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-          python-version: "3.13"
-      - run: uv sync --frozen --group build
-      - run: uv run --frozen pyinstaller packaging/lsu-course.spec --noconfirm
-
-      - name: Verify and package
-        shell: bash
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          OS: ${{ matrix.os }}
-          ARCH: ${{ matrix.arch }}
+          BUMP: ${{ inputs.bump }}
         run: |
-          bin=lsu-course; [ "$OS" = windows ] && bin=lsu-course.exe
-          actual="$("./dist/${bin}" --version)"
-          [ "$actual" = "lsu-course ${VERSION}" ] || { echo "::error::版本号不符：$actual"; exit 1; }
-
-          name="lsu-course_${OS}_${ARCH}"
-          out="pkg/${name}"
-          mkdir -p "$out"
-          cp "dist/${bin}" README.md "$out/"
-          if [ "$OS" = windows ]; then
-            uv run --frozen python -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', 'pkg', sys.argv[2])" "pkg/${name}" "${name}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            latest="$(git tag -l 'v*.*.*' --sort=-v:refname | head -n1)"
+            IFS=. read -r major minor patch <<< "${latest:-v0.0.0}"
+            major="${major#v}"; patch="${patch%%-*}"
+            case "$BUMP" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              *)     patch=$((patch + 1)) ;;
+            esac
+            tag="v${major}.${minor}.${patch}"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$tag" -m "$tag"
+            git push origin "$tag"
           else
-            cp packaging/scripts/start.sh "$out/"
-            chmod +x "$out/${bin}" "$out/start.sh"
-            tar -C pkg -czf "pkg/${name}.tar.gz" "${name}"
+            tag="$GITHUB_REF_NAME"
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Cross compile
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          targets="windows/amd64 windows/arm64 windows/386 linux/amd64 linux/arm64 linux/arm linux/386 darwin/amd64 darwin/arm64"
+          for t in $targets; do
+            os="${t%/*}"; arch="${t#*/}"
+            name="lsu-course_${os}_${arch}"
+            out="dist/$name"; mkdir -p "$out"
+            bin="lsu-course"; [ "$os" = windows ] && bin="lsu-course.exe"
+            GOOS=$os GOARCH=$arch GOARM=7 \
+              go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$out/$bin" .
+            cp README.md "$out/"
+            if [ "$os" = windows ]; then
+              (cd dist && zip -qr "$name.zip" "$name")
+            else
+              cp scripts/start.sh "$out/"
+              chmod +x "$out/start.sh" "$out/$bin"
+              tar -C dist -czf "dist/$name.tar.gz" "$name"
+            fi
+          done
+          ./dist/lsu-course_linux_amd64/lsu-course --version | grep -qx "lsu-course $VERSION"
+          (cd dist && sha256sum *.zip *.tar.gz > SHA256SUMS.txt)
+          ls -lh dist/*.zip dist/*.tar.gz
 
       - uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.os }}-${{ matrix.arch }}
+          name: lsu-course-${{ steps.version.outputs.tag }}
           path: |
-            pkg/*.zip
-            pkg/*.tar.gz
-          if-no-files-found: error
+            dist/*.zip
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
 
-  publish:
-    name: Publish GitHub Release
-    needs: [prepare, build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.prepare.outputs.tag }}
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: release-*
-          path: out
-          merge-multiple: true
-      - name: Checksums
-        working-directory: out
-        run: sha256sum * | tee SHA256SUMS.txt
-      - name: Create release
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          {
-            echo "## 下载"
-            echo
-            echo "| 系统 | 文件 |"
-            echo "| --- | --- |"
-            echo "| Windows 10/11（大多数电脑） | \`lsu-course_windows_amd64.zip\` |"
-            echo "| Windows ARM | \`lsu-course_windows_arm64.zip\` |"
-            echo "| macOS Apple 芯片（M1/M2/M3/M4…） | \`lsu-course_darwin_arm64.tar.gz\` |"
-            echo "| macOS Intel | \`lsu-course_darwin_amd64.tar.gz\` |"
-            echo "| Linux x86_64 | \`lsu-course_linux_amd64.tar.gz\` |"
-            echo "| Linux ARM64（树莓派等） | \`lsu-course_linux_arm64.tar.gz\` |"
-            echo
-            echo "Windows 解压后双击 \`lsu-course.exe\`；macOS / Linux 解压后在终端运行 \`./start.sh\`。校验值见 \`SHA256SUMS.txt\`。"
-          } > notes.md
+          cat > notes.md <<'NOTES'
+          ## 下载
+
+          | 系统 | 文件 |
+          | --- | --- |
+          | Windows 10/11（大多数电脑） | `lsu-course_windows_amd64.zip` |
+          | Windows ARM | `lsu-course_windows_arm64.zip` |
+          | Windows 32 位 | `lsu-course_windows_386.zip` |
+          | macOS Apple 芯片（M1/M2/M3/M4…） | `lsu-course_darwin_arm64.tar.gz` |
+          | macOS Intel | `lsu-course_darwin_amd64.tar.gz` |
+          | Linux x86_64 | `lsu-course_linux_amd64.tar.gz` |
+          | Linux ARM64 / ARMv7（树莓派等） | `lsu-course_linux_arm64.tar.gz` / `lsu-course_linux_arm.tar.gz` |
+
+          Windows 解压后双击 `lsu-course.exe`；macOS / Linux 解压后在终端运行 `./start.sh`。校验值见 `SHA256SUMS.txt`。
+          NOTES
+          sed -i 's/^          //' notes.md
           prerelease=""
-          [[ "$VERSION" == *[a-z]* ]] && prerelease="--prerelease"
-          gh release create "$TAG" out/* \
-            --title "$TAG" \
-            --notes-file notes.md \
-            --generate-notes \
-            --verify-tag \
-            $prerelease
+          [[ "$TAG" == *-* ]] && prerelease="--prerelease"
+          gh release create "$TAG" dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt \
+            --title "$TAG" --notes-file notes.md --generate-notes --verify-tag $prerelease

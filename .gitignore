@@ -3,17 +3,11 @@ data.json
 cookies.json
 preload.json
 
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-.pytest_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-
-# 打包产物
-build/
+# 构建产物
+/lsu-course
+/lsu-course.exe
+/lsu-auto-course
+/lsu-auto-course.exe
 dist/
 
 # 编辑器 / 系统

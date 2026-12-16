@@ -7,19 +7,19 @@
 [![CI](https://github.com/mikoto2464/lsu-auto-course/actions/workflows/ci.yml/badge.svg)](https://github.com/mikoto2464/lsu-auto-course/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mikoto2464/lsu-auto-course?display_name=tag&sort=semver)](https://github.com/mikoto2464/lsu-auto-course/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/mikoto2464/lsu-auto-course/total)](https://github.com/mikoto2464/lsu-auto-course/releases)
-![Python](https://img.shields.io/badge/python-3.13%2B-blue)
+![Go](https://img.shields.io/badge/go-1.26%2B-00ADD8)
 
 </div>
 
 ## 功能
 
-- **一次登录，全程复用**：CAS 统一认证登录后直接进入“自主选课”，密码加密在本地用纯 Python 实现，无需安装 Node.js。
+- **一次登录，全程复用**：CAS 统一认证登录后直接进入“自主选课”，密码按 CAS 页面相同的方式在本地 RSA 加密后提交。
 - **提前预选，当天一键提交**：前一天挑好课程保存清单；选课当天登录后直接回车即可提交，不依赖当天的选课页面。
 - **教学班一览**：表格列出教师（含职称）、上课时间、地点、已选/容量、校区、课程性质等，已满的教学班置灰显示；清单可增删，每次修改都会立刻保存。
 - **并发提交**：各门课错开首发、独立重试，实时显示每门课的状态、次数和教务返回信息；某门成功即停止该门，其余继续。
 - **安全兜底**：登录失效或被限流（HTTP 429）时全部停止；同一门课连续出错达到上限后放弃，并提示到教务系统核对。
 - **未预选也能用**：没有清单时，挑完课程直接提交。
-- **多端可用**：Windows、macOS、Linux 的 x86_64 与 ARM64 均提供单文件可执行程序，无需安装 Python。
+- **多端可用、体积小**：Go 编写，单文件、无依赖，Windows / macOS / Linux（含 ARM）压缩包仅约 3 MB，启动即用。
 
 ## 下载
 
@@ -29,10 +29,11 @@
 | --- | --- |
 | Windows 10/11（大多数电脑） | `lsu-course_windows_amd64.zip` |
 | Windows ARM | `lsu-course_windows_arm64.zip` |
+| Windows 32 位 | `lsu-course_windows_386.zip` |
 | macOS Apple 芯片（M1/M2/M3/M4…） | `lsu-course_darwin_arm64.tar.gz` |
 | macOS Intel | `lsu-course_darwin_amd64.tar.gz` |
 | Linux x86_64 | `lsu-course_linux_amd64.tar.gz` |
-| Linux ARM64（树莓派等） | `lsu-course_linux_arm64.tar.gz` |
+| Linux ARM64 / ARMv7（树莓派等） | `lsu-course_linux_arm64.tar.gz` / `lsu-course_linux_arm.tar.gz` |
 
 ## 使用
 
@@ -96,59 +97,54 @@ cd lsu-course_*/
 
 如果程序同目录下已有 `data.json` 或 `preload.json`，会优先使用（便携模式，兼容旧版）。也可以用 `--data-dir` 或环境变量 `LSU_COURSE_HOME` 指定目录。
 
-文件在 macOS / Linux 上以 `600` 权限写入。两个文件与旧版格式兼容，升级后可直接沿用。**分享程序时只发送压缩包**，不要连同数据文件一起发送。
+文件在 macOS / Linux 上以 `600` 权限写入。两个文件与旧版（Python 版）格式兼容，升级后可直接沿用。**分享程序时只发送压缩包**，不要连同数据文件一起发送。
 
-## 从源码运行
+## 从源码构建
 
-需要 Python 3.13+ 和 [uv](https://docs.astral.sh/uv/)：
+需要 Go 1.26+：
 
 ```bash
-uv sync
-uv run lsu-course          # 或 uv run python -m lsu_course
+go build -o lsu-course .
+./lsu-course
 ```
 
 ## 开发
 
 ```bash
-uv sync                                  # 安装依赖（含 ruff、pytest）
-uv run ruff check . && uv run ruff format --check .
-uv run pytest                            # 若装有 Node.js，会额外与原版 security.js 对比加密结果
-uv run --group build pyinstaller packaging/lsu-course.spec --noconfirm   # 打包到 dist/
+gofmt -l .            # 检查格式
+go vet ./...
+go test -race ./...   # 若装有 Node.js，会额外与原版 security.js（testdata/）逐个比对加密结果
 ```
 
-可选：`uvx pre-commit install` 在提交前自动格式化。
-
 ```
-src/lsu_course/
-├── cli.py        命令行参数、入口
-├── app.py        交互流程（登录 → 清单 → 提交）
-├── ui.py         终端界面（rich）
-├── client.py     教务系统 HTTP 客户端
-├── submit.py     并发提交引擎
-├── payloads.py   接口表单构造
-├── parsing.py    HTML 解析
-├── crypto.py     CAS 密码 RSA 加密
-├── storage.py    本地 JSON 读写
-├── models.py     数据模型
-└── config.py     常量与配置
+main.go          命令行参数、入口
+app.go           交互流程（登录 → 清单 → 提交）
+ui.go / term.go  终端界面：表格（中文宽度对齐、自动适应终端宽度）、颜色、实时刷新
+client.go        教务系统 HTTP 客户端
+submit.go        并发提交引擎
+payload.go       接口表单构造（保持字段顺序）
+parse.go         HTML 解析
+crypto.go        CAS 密码 RSA 加密
+storage.go       本地 JSON 读写
+models.go        数据模型
+config.go        常量与配置、数据目录
+console_*.go     Windows 控制台适配（ANSI 颜色、双击运行检测）
 ```
 
 ## 发布流程
 
-推送到 `master` 或提交 PR 时，CI 只在 Linux 上运行 Lint、Python 3.13 / 3.14 测试和一次打包冒烟测试；全平台构建只在发布时进行。
+推送到 `master` 或提交 PR 时，CI 在 Linux 上运行 gofmt、go vet（Linux / Windows / macOS）、测试，并交叉编译检查。
 
-发布新版本有两种方式，都会在原生 Runner 上构建 Windows、Linux、macOS 的 amd64 与 arm64 共 6 个版本，校验版本号、生成 `SHA256SUMS.txt` 并创建 GitHub Release：
+发布新版本有两种方式，都会在一台 Linux 机器上交叉编译全部 9 个平台，生成 `SHA256SUMS.txt` 并创建 GitHub Release：
 
-- **一键发布**：在 Actions → *Release* → *Run workflow* 中选择 `patch` / `minor` / `major`，工作流会自动更新版本号、提交、打 tag 并发布。（若 `master` 开启了分支保护，需要允许 GitHub Actions 推送。）
+- **一键发布**：在 Actions → *Release* → *Run workflow* 中选择 `patch` / `minor` / `major`，工作流会在最新 tag 基础上递增版本号、打 tag 并发布。
 - **手动打 tag**：
 
   ```bash
-  uv version --bump patch        # 更新 pyproject.toml 与 uv.lock
-  git commit -am "chore(release): v$(uv version --short)"
-  git tag "v$(uv version --short)" && git push --follow-tags
+  git tag v1.0.0 && git push origin v1.0.0
   ```
 
-Release Notes 根据合并的 PR 自动生成，可通过 PR 标签（`feature` / `bug` 等）分类。
+版本号由 tag 决定，编译时写入程序（`lsu-course --version`）。Release Notes 根据合并的 PR 自动生成，可通过 PR 标签（`feature` / `bug` 等）分类。
 
 ## 免责声明
 

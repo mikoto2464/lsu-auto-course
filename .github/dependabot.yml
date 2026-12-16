@@ -7,10 +7,10 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-  - package-ecosystem: uv
+  - package-ecosystem: gomod
     directory: /
     schedule:
       interval: monthly
     groups:
-      python:
+      go:
         patterns: ["*"]
