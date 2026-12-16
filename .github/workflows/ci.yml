@@ -38,7 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS 托管 Runner 经常排队拿不到机器，日常 CI 不跑；发布时会在 macOS 上构建并校验
+        os: [ubuntu-latest, windows-latest]
         python: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@v5
@@ -57,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6

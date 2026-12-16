@@ -72,8 +72,10 @@ jobs:
     name: Build ${{ matrix.os }}_${{ matrix.arch }}
     needs: prepare
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     strategy:
-      fail-fast: true
+      # 某个平台失败（如 macOS 排队超时）时其他平台照常构建，之后在 Actions 页面 Re-run failed jobs 即可
+      fail-fast: false
       matrix:
         include:
           - { runner: windows-latest, os: windows, arch: amd64 }
