@@ -33,13 +33,12 @@ jobs:
       - run: uv run --frozen ruff format --check .
 
   test:
-    name: Test (${{ matrix.os }}, py${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
+    # 日常 CI 只在 Linux 上跑；发布时会在 Windows / Linux / macOS 全平台构建并校验
+    name: Test (py${{ matrix.python }})
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # macOS 托管 Runner 经常排队拿不到机器，日常 CI 不跑；发布时会在 macOS 上构建并校验
-        os: [ubuntu-latest, windows-latest]
         python: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@v5
@@ -51,14 +50,10 @@ jobs:
       - run: uv run --frozen pytest
 
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (smoke)
     needs: [lint, test]
     if: ${{ !inputs.skip-build }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
@@ -68,10 +63,9 @@ jobs:
       - run: uv sync --frozen --group build
       - run: uv run --frozen pyinstaller packaging/lsu-course.spec --noconfirm
       - name: Smoke test
-        shell: bash
-        run: ./dist/lsu-course* --version
+        run: ./dist/lsu-course --version
       - uses: actions/upload-artifact@v4
         with:
-          name: lsu-course-${{ github.sha }}-${{ runner.os }}-${{ runner.arch }}
-          path: dist/lsu-course*
+          name: lsu-course-${{ github.sha }}-linux-amd64
+          path: dist/lsu-course
           retention-days: 14

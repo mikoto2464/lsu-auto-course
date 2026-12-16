@@ -135,7 +135,7 @@ src/lsu_course/
 
 ## 发布流程
 
-推送到 `master` 或提交 PR 时，CI 会运行 Lint、Windows / Linux × Python 3.13 / 3.14 测试，并在两个系统上各做一次打包冒烟测试（macOS 只在发布时构建，避免托管 Runner 排队）。
+推送到 `master` 或提交 PR 时，CI 只在 Linux 上运行 Lint、Python 3.13 / 3.14 测试和一次打包冒烟测试；全平台构建只在发布时进行。
 
 发布新版本有两种方式，都会在原生 Runner 上构建 Windows、Linux、macOS 的 amd64 与 arm64 共 6 个版本，校验版本号、生成 `SHA256SUMS.txt` 并创建 GitHub Release：
 
