@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from rich.live import Live
 
 from lsu_course import storage, ui
@@ -232,7 +234,9 @@ class App:
     # ---- 提交 -------------------------------------------------------------
 
     async def _submit(self, courses: list[SavedCourse]) -> int:
-        ui.info(f"开始提交 {len(courses)} 门课程，按 Ctrl+C 可随时停止")
+        delay = ui.ask_seconds("每门课的轮询间隔，回车使用默认值", self.settings.retry_delay)
+        self.settings = replace(self.settings, retry_delay=delay)
+        ui.info(f"开始提交 {len(courses)} 门课程（轮询间隔 {delay:g} 秒），按 Ctrl+C 可随时停止")
         states = make_states(courses)
         try:
             with Live(

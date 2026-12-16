@@ -58,6 +58,19 @@ def ask(prompt: str, default: str | None = None, *, password: bool = False) -> s
     return Prompt.ask(prompt, console=console, default=default, show_default=bool(default), password=password).strip()
 
 
+def ask_seconds(prompt: str, default: float) -> float:
+    """输入非负秒数，回车使用默认值。"""
+    while True:
+        raw = ask(f"{prompt} [dim](秒)[/]", default=f"{default:g}")
+        try:
+            value = float(raw)
+        except ValueError:
+            value = -1.0
+        if value >= 0:
+            return value
+        warn("请输入不小于 0 的数字，例如 0.1")
+
+
 def confirm(prompt: str, default: bool = True) -> bool:
     return Confirm.ask(prompt, console=console, default=default)
 
